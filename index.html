@@ -1,0 +1,441 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>3B Elektrik Alan (-q ve -2q)</title>
+
+  <script src="https://aframe.io/releases/1.2.0/aframe.min.js"></script>
+  <script src="https://raw.githack.com/AR-js-org/AR.js/3.4.5/aframe/build/aframe-ar.js"></script>
+</head>
+
+<body style="margin:0; overflow:hidden; touch-action:none;">
+
+<a-scene embedded arjs="sourceType: webcam; debugUIEnabled: false;">
+
+  <a-marker preset="hiro">
+
+    <a-entity id="model">
+
+      <!-- NEGATİF YÜKLER -->
+
+      <a-sphere position="-0.65 0 0" radius="0.15" color="blue"></a-sphere>
+      <a-sphere position="0.65 0 0" radius="0.15" color="blue"></a-sphere>
+
+      <!-- YÜK ETİKETLERİ -->
+
+      <a-entity position="-0.65 0.35 0">
+        <a-plane width="0.75" height="0.25" color="black"></a-plane>
+        <a-text value="-q" color="white"
+          align="center" position="0 0 0.02" width="3"></a-text>
+      </a-entity>
+
+      <a-entity position="0.65 0.35 0">
+        <a-plane width="0.75" height="0.25" color="black"></a-plane>
+        <a-text value="-2q" color="white"
+          align="center" position="0 0 0.02" width="3"></a-text>
+      </a-entity>
+
+      <a-entity id="field"></a-entity>
+
+    </a-entity>
+
+  </a-marker>
+
+  <a-entity camera></a-entity>
+
+</a-scene>
+
+
+<script>
+
+const field = document.querySelector("#field");
+const model = document.querySelector("#model");
+
+const BLUE = "#2878B8";
+
+// YÜKLER
+
+const charges = [
+  {x:-0.65,y:0,z:0,q:-1},
+  {x: 0.65,y:0,z:0,q:-2}
+];
+
+
+// ELEKTRİK ALANI HESABI
+
+function E(x,y,z){
+
+  let Ex=0,Ey=0,Ez=0;
+
+  for(let c of charges){
+
+    let dx=x-c.x;
+    let dy=y-c.y;
+    let dz=z-c.z;
+
+    let r=Math.sqrt(dx*dx+dy*dy+dz*dz);
+
+    if(r<0.05) continue;
+
+    Ex+=c.q*dx/(r*r*r);
+    Ey+=c.q*dy/(r*r*r);
+    Ez+=c.q*dz/(r*r*r);
+
+  }
+
+  return {Ex,Ey,Ez};
+}
+
+
+// SADECE ÜÇGEN OK UCU OLUŞTURMA
+
+function createArrow(position,direction){
+
+  const arrow=document.createElement("a-entity");
+
+  // ÜÇGEN OK UCU
+
+  const head=document.createElement("a-cone");
+
+  head.setAttribute("radius-bottom","0.018");
+  head.setAttribute("radius-top","0");
+  head.setAttribute("height","0.045");
+  head.setAttribute("color",BLUE);
+
+  // ÜÇGENİN YÖNÜ
+
+  head.setAttribute("rotation","90 0 0");
+
+  arrow.appendChild(head);
+
+  arrow.setAttribute(
+    "position",
+    `${position.x} ${position.y} ${position.z}`
+  );
+
+  // OKUN YÖNÜ
+
+  const quaternion=new AFRAME.THREE.Quaternion();
+
+  quaternion.setFromUnitVectors(
+    new AFRAME.THREE.Vector3(0,1,0),
+    direction
+  );
+
+  arrow.object3D.quaternion.copy(quaternion);
+
+  field.appendChild(arrow);
+
+}
+
+
+// ELEKTRİK ALAN ÇİZGİLERİ
+
+function createLine(x,y,z){
+
+  let points=[];
+  let target=null;
+
+  for(let i=0;i<2000;i++){
+
+    let f=E(x,y,z);
+
+    let mag=Math.sqrt(
+      f.Ex*f.Ex+f.Ey*f.Ey+f.Ez*f.Ez
+    );
+
+    if(mag<0.000001) break;
+
+    let step=0.025;
+
+    let nx=x+f.Ex/mag*step;
+    let ny=y+f.Ey/mag*step;
+    let nz=z+f.Ez/mag*step;
+
+    let reached=false;
+
+    for(let c of charges){
+
+      let d=Math.sqrt(
+        (nx-c.x)**2+
+        (ny-c.y)**2+
+        (nz-c.z)**2
+      );
+
+      if(d<0.16){
+        reached=true;
+        target=c;
+        break;
+      }
+
+    }
+
+    points.push({x,y,z,nx,ny,nz});
+
+    if(reached) break;
+
+    x=nx;
+    y=ny;
+    z=nz;
+
+  }
+
+  if(!target) return null;
+
+
+  // ÇİZGİLERİ OLUŞTUR
+
+  points.forEach((p)=>{
+
+    let line=document.createElement("a-entity");
+
+    line.setAttribute("line",{
+      start:`${p.x} ${p.y} ${p.z}`,
+      end:`${p.nx} ${p.ny} ${p.nz}`,
+      color:BLUE,
+      opacity:1
+    });
+
+    field.appendChild(line);
+
+  });
+
+
+  // HER ÇİZGİYE TEK ÜÇGEN OK UCU
+
+  if(points.length>4){
+
+    const arrowIndex=Math.floor(points.length*0.6);
+
+    const p=points[arrowIndex];
+
+    const direction=new AFRAME.THREE.Vector3(
+      p.nx-p.x,
+      p.ny-p.y,
+      p.nz-p.z
+    ).normalize();
+
+    const position={
+      x:(p.x+p.nx)/2,
+      y:(p.y+p.ny)/2,
+      z:(p.z+p.nz)/2
+    };
+
+    createArrow(position,direction);
+
+  }
+
+  return target;
+
+}
+
+
+// BAŞLANGIÇ NOKTALARI
+
+const totalLines=36;
+const startRadius=8;
+const goldenAngle=Math.PI*(3-Math.sqrt(5));
+
+let directions=[];
+
+for(let i=0;i<totalLines;i++){
+
+  let yy=1-2*(i+0.5)/totalLines;
+  let rr=Math.sqrt(1-yy*yy);
+  let theta=goldenAngle*i;
+
+  directions.push({
+    x:rr*Math.cos(theta),
+    y:yy,
+    z:rr*Math.sin(theta)
+  });
+
+}
+
+
+// ALAN ÇİZGİLERİNİ ÇİZ
+
+let leftLines=0;
+let rightLines=0;
+
+for(let d of directions){
+
+  let target=createLine(
+    startRadius*d.x,
+    startRadius*d.y,
+    startRadius*d.z
+  );
+
+  if(target){
+
+    if(target.q===-1){
+      leftLines++;
+    }else{
+      rightLines++;
+    }
+
+  }
+
+}
+
+console.log("−q çizgileri:",leftLines);
+console.log("−2q çizgileri:",rightLines);
+
+
+// TELEFONDA DÖNDÜRME VE ZOOM
+
+const scene=document.querySelector("a-scene");
+
+let previousX=0;
+let previousY=0;
+
+let initialDistance=0;
+let initialScale=1;
+
+let touchMode="";
+
+
+function getDistance(t1,t2){
+
+  const dx=t2.clientX-t1.clientX;
+  const dy=t2.clientY-t1.clientY;
+
+  return Math.sqrt(dx*dx+dy*dy);
+
+}
+
+
+scene.addEventListener("renderstart",function(){
+
+  const canvas=scene.canvas;
+
+  canvas.style.touchAction="none";
+
+
+  // DOKUNMA
+
+  canvas.addEventListener("touchstart",function(e){
+
+    e.preventDefault();
+
+    if(e.touches.length===1){
+
+      touchMode="rotate";
+
+      previousX=e.touches[0].clientX;
+      previousY=e.touches[0].clientY;
+
+    }
+
+    if(e.touches.length===2){
+
+      touchMode="zoom";
+
+      initialDistance=getDistance(
+        e.touches[0],
+        e.touches[1]
+      );
+
+      initialScale=model.object3D.scale.x;
+
+    }
+
+  },{passive:false});
+
+
+  // PARMAK HAREKETİ
+
+  canvas.addEventListener("touchmove",function(e){
+
+    e.preventDefault();
+
+    // TEK PARMAKLA DÖNDÜRME
+
+    if(e.touches.length===1 && touchMode==="rotate"){
+
+      const currentX=e.touches[0].clientX;
+      const currentY=e.touches[0].clientY;
+
+      const dx=currentX-previousX;
+      const dy=currentY-previousY;
+
+      model.object3D.rotation.y+=dx*0.01;
+      model.object3D.rotation.x+=dy*0.01;
+
+      previousX=currentX;
+      previousY=currentY;
+
+    }
+
+
+    // İKİ PARMAKLA YAKINLAŞTIRMA
+
+    if(e.touches.length===2){
+
+      const distance=getDistance(
+        e.touches[0],
+        e.touches[1]
+      );
+
+      if(initialDistance>0){
+
+        let newScale=
+          initialScale*(distance/initialDistance);
+
+        newScale=Math.max(0.5,Math.min(3,newScale));
+
+        model.object3D.scale.set(
+          newScale,
+          newScale,
+          newScale
+        );
+
+      }
+
+    }
+
+  },{passive:false});
+
+
+  // PARMAK KALKTIĞINDA
+
+  canvas.addEventListener("touchend",function(e){
+
+    if(e.touches.length===1){
+
+      touchMode="rotate";
+
+      previousX=e.touches[0].clientX;
+      previousY=e.touches[0].clientY;
+
+    }
+    else if(e.touches.length===0){
+
+      touchMode="";
+
+    }
+
+    if(e.touches.length<2){
+
+      initialDistance=0;
+
+    }
+
+  },{passive:false});
+
+
+  canvas.addEventListener("touchcancel",function(){
+
+    touchMode="";
+    initialDistance=0;
+
+  });
+
+});
+
+</script>
+
+</body>
+</html>
